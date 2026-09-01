@@ -1346,7 +1346,7 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_time, GTextAlignmentCenter);
   text_layer_set_font(s_wk_time, fonts_get_system_font(TIME_VALUE_FONT));
   text_layer_set_background_color(s_wk_time, GColorClear);
-  #ifndef CLOCK_ON_4VAL_DISPLAY
+  #ifdef CLOCK_ON_4VAL_DISPLAY
   text_layer_set_text_color(s_wk_time, CLOCK_COLOR);
   #else
   text_layer_set_text_color(s_wk_time, TIME_COLOR);
