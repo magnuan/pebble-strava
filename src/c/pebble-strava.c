@@ -30,6 +30,7 @@
 #define WORKER_ERROR   2
 #define WORKER_NONE    3  // no worker configured
 
+#define CLOCK_ON_4VAL_DISPLAY
 
 /*
 Decimal speed in 4 value mode
@@ -64,8 +65,8 @@ typedef enum {
   VIEW_LAST,
 } ViewMode;
 
-#define TIME_COLOR      (GColorWhite)
-#define CLOCK_COLOR     (GColorYellow)
+#define CLOCK_COLOR     (GColorWhite)
+#define TIME_COLOR      (GColorYellow)
 #define DIST_COLOR      (GColorCyan)
 #define SPEED_COLOR     (GColorChromeYellow)
 #define HEART_COLOR        (GColorGreen)
@@ -344,6 +345,11 @@ static void fmt_time(char *buf, size_t n, uint32_t secs) {
   unsigned long s = secs % 60;
   if (h > 0) snprintf(buf, n, "%lu:%02lu:%02lu", h, m, s);
   else        snprintf(buf, n, "%02lu:%02lu", m, s);
+}
+static void fmt_clock(char *buf, size_t n, uint32_t min) {
+  unsigned long h =  min/ 60;
+  unsigned long m = (min%60);
+  snprintf(buf, n, "%02lu:%02lu", h, m);
 }
 
 
@@ -717,7 +723,11 @@ static void update_workout_display(void) {
   // FOUR VALUES MODE
   if (s_viewmode==VIEW_ALL){
       //Elapsed Time
+      #ifdef CLOCK_ON_4VAL_DISPLAY
+      fmt_clock(s_wk_time_buf,   sizeof(s_wk_time_buf),  minutes_since_midnight());
+      #else
       fmt_time(s_wk_time_buf,   sizeof(s_wk_time_buf),  get_elapsed());
+      #endif
       text_layer_set_text(s_wk_time, s_wk_time_buf);
       //Distance  
       fmt_split_dist(s_distance_m, s_unit_system, &val_major, &val_minor, &unit_ptr);
@@ -845,8 +855,10 @@ static void update_workout_display(void) {
   }
 
   // Dim elapsed timer when paused — subtle state indicator
+  #ifndef CLOCK_ON_4VAL_DISPLAY
   text_layer_set_text_color(s_wk_time,
     s_state == STATE_PAUSED ? GColorLightGray : GColorWhite);
+  #endif
 
   // SELECT hint: || when active (will pause), ▶ when paused (will resume)
   text_layer_set_text(s_wk_sel_hint,
@@ -903,7 +915,11 @@ static void prv_tick(struct tm *tick_time, TimeUnits units_changed) {
 
   // Elapsed time is the only field that changes every second — redraw it alone.
   if (s_viewmode == VIEW_ALL){
-    fmt_time(s_wk_time_buf, sizeof(s_wk_time_buf), get_elapsed());
+    #ifdef CLOCK_ON_4VAL_DISPLAY
+      fmt_clock(s_wk_time_buf,   sizeof(s_wk_time_buf),  minutes_since_midnight());
+    #else
+      fmt_time(s_wk_time_buf,   sizeof(s_wk_time_buf),  get_elapsed());
+    #endif
     text_layer_set_text(s_wk_time, s_wk_time_buf);
   }
   if (s_viewmode == VIEW_TIME){
@@ -1330,7 +1346,11 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_time, GTextAlignmentCenter);
   text_layer_set_font(s_wk_time, fonts_get_system_font(TIME_VALUE_FONT));
   text_layer_set_background_color(s_wk_time, GColorClear);
+  #ifndef CLOCK_ON_4VAL_DISPLAY
+  text_layer_set_text_color(s_wk_time, CLOCK_COLOR);
+  #else
   text_layer_set_text_color(s_wk_time, TIME_COLOR);
+  #endif
   layer_add_child(root, text_layer_get_layer(s_wk_time));
 
   // Distance
