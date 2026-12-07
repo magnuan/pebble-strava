@@ -281,6 +281,7 @@ static AppTimer *s_back_timer       = NULL;
 static bool      s_up_armed   = false;
 static AppTimer *s_up_timer         = NULL;
 static AppTimer *s_upload_done_timer = NULL;
+static AppTimer *s_send_stop_timer = NULL;
 
 // HR: per-sport send interval; GPS accuracy threshold; units flag
 static int     s_hr_interval_s[3] = {5, 5, 15};  // cycling / running / walking defaults
@@ -535,6 +536,9 @@ static void prv_send_creds(void);
 static void action_cancel(void);
 static void prv_reset_workout_state(void);
 static void prv_upload_done_cb(void *ctx);
+static void prv_send_stop_timeout_cb(void *ctx);
+
+
 
 // === AppMessage ===
 
@@ -618,6 +622,10 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   t = dict_find(iter, MESSAGE_KEY_UPLOAD_STATUS);
   if (t) {
     int status = (int)t->value->int8;
+    if (s_send_stop_timer) {
+        app_timer_cancel(s_send_stop_timer);
+        s_send_stop_timer=NULL; //Message received, cancel timeout
+    }
     if (status == UPLOAD_SUCCESS) {
       s_state = STATE_DONE;
       snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Saved!");
@@ -983,16 +991,25 @@ static void action_resume(void) {
   vibes_short_pulse();
 }
 
+
+//Here we set the state to UPLOADING, and send a message to the APP to stop
+// then we wait for a reply (MESSAGE_KEY_UPLOAD_STATUS) received by the registred handler: prv_inbox_received
+// until this happens we are stuck in state UPLOADING, and can not do anything else.
+// If the phone for som reason is unavailable we are stuck here.
+// So we need to add a timer, for a timeout that reports upload failure, and set us in STATE_PAUSED, so we can retry 
 static void action_stop(void) {
   if (s_back_timer) { app_timer_cancel(s_back_timer); s_back_timer = NULL; }
   s_back_armed = false;
   s_elapsed_offset = get_elapsed();
   APP_LOG(APP_LOG_LEVEL_INFO, "Stopped: elapsed=%lus dist=%lum", (unsigned long)s_elapsed_offset, (unsigned long)s_distance_m);
-  s_state = STATE_UPLOADING;
+  s_state = STATE_UPLOADING;  
   stop_timer();
-  prv_send_cmd(CMD_STOP);
+  prv_send_cmd(CMD_STOP);  
   update_workout_display();
   vibes_long_pulse();
+  //Add a timer for timeout to recover if Phone app never respopnds with a MESSAGE_KEY_UPLOAD_STATUS
+  if (s_send_stop_timer) app_timer_cancel(s_send_stop_timer);
+  s_send_stop_timer = app_timer_register(2500, prv_send_stop_timeout_cb, NULL);
 }
 
 // === Double-press timers ===
@@ -1038,6 +1055,13 @@ static void prv_upload_done_cb(void *ctx) {
   s_upload_done_timer = NULL;
   prv_reset_workout_state();
   window_stack_pop_all(true);
+}
+
+static void prv_send_stop_timeout_cb(void *ctx){
+    s_state = STATE_PAUSED;
+    snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Upload timeout");
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Upload timeout: %s", s_wk_status_buf);
+    vibes_long_pulse();
 }
 
 // === Click handlers — Workout window ===
